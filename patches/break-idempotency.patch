@@ -1,0 +1,36 @@
+diff --git a/fineract-core/src/main/java/org/apache/fineract/commands/service/IdempotencyKeyResolver.java b/fineract-core/src/main/java/org/apache/fineract/commands/service/IdempotencyKeyResolver.java
+index 3787b83..d520292 100644
+--- a/fineract-core/src/main/java/org/apache/fineract/commands/service/IdempotencyKeyResolver.java
++++ b/fineract-core/src/main/java/org/apache/fineract/commands/service/IdempotencyKeyResolver.java
+@@ -18,27 +18,20 @@
+  */
+ package org.apache.fineract.commands.service;
+ 
+-import java.util.Optional;
+ import lombok.RequiredArgsConstructor;
+ import org.apache.fineract.commands.domain.CommandWrapper;
+-import org.apache.fineract.infrastructure.core.domain.FineractRequestContextHolder;
+ import org.springframework.stereotype.Component;
+ 
+ @Component
+ @RequiredArgsConstructor
+ public class IdempotencyKeyResolver {
+ 
+-    private final FineractRequestContextHolder fineractRequestContextHolder;
+-
+     private final IdempotencyKeyGenerator idempotencyKeyGenerator;
+ 
++    // SEEDED DEFECT, never in the build under test: the client's Idempotency-Key is ignored and every
++    // request gets a fresh key, so neither the lookup nor UNIQUE_PORTFOLIO_COMMAND_SOURCE can recognise
++    // a retry. Used only for the seeded-defect control of codeaiforge/idempotency-study-fineract.
+     public String resolve(CommandWrapper wrapper) {
+-        return Optional.ofNullable(wrapper.getIdempotencyKey()).orElseGet(() -> getAttribute().orElseGet(idempotencyKeyGenerator::create));
+-    }
+-
+-    private Optional<String> getAttribute() {
+-        return Optional.ofNullable(fineractRequestContextHolder.getAttribute(SynchronousCommandProcessingService.IDEMPOTENCY_KEY_ATTRIBUTE))
+-                .map(String::valueOf);
+-
++        return idempotencyKeyGenerator.create();
+     }
+ }
