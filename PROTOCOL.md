@@ -2,7 +2,7 @@
 
 **Repository:** `codeaiforge/idempotency-study-fineract`
 **Author:** Dimitris Sofianos, CodeAIForge
-**Protocol version:** 1.2 (draft for pre-registration)
+**Protocol version:** 1.3 (draft for pre-registration)
 **Registered:** tag `prereg-v1` — this file must not change after that tag except through a dated entry in [§12 Amendments](#12-amendments).
 
 ---
@@ -28,7 +28,7 @@ This study measures it and publishes the result, including null results.
 | Databases | PostgreSQL 16.x, MariaDB 11.x (exact digests in `env/versions.lock`) |
 | Replicas | 1 and 3 behind an HAProxy round-robin load balancer |
 | Fault injector | Toxiproxy (version in `env/versions.lock`) |
-| Client | `fineract-client-feign` from the same commit |
+| Client | the kit's HTTP client (JDK `java.net.http`), one request per attempt (kit ADR-0006) |
 | Endpoints | `POST /loans/{id}/transactions?command=repayment`, `POST /savingsaccounts/{id}/transactions?command=deposit`, `POST /accounttransfers` |
 | Harness | Payment Correctness Kit (`codeaiforge/payment-correctness-kit`), version pinned in `env/versions.lock`; Fineract is reached through the kit's `fineract` target adapter |
 | Reference system | `codeaiforge/java-payment-service`, commit pinned in `env/versions.lock`, via the kit's `reference` target adapter |
@@ -37,7 +37,7 @@ This study measures it and publishes the result, including null results.
 
 ## 4. Definitions
 
-- **Intent** — one business operation the client means to perform once. Each intent has a client-generated `intent_id` (UUIDv7) recorded in the client log *before* the first attempt.
+- **Intent** — one business operation the client means to perform once. Each intent has a client-generated `intent_id` (a version-4 UUID derived from the trial's seed, so the seed reproduces it) recorded in the client log *before* the first attempt.
 - **Attempt** — one HTTP request sent for an intent. An intent has ≥ 1 attempts.
 - **Execution** — a ledger row created for an intent in `m_loan_transaction`, `m_savings_account_transaction` or `m_account_transfer_transaction` (not reversed).
 - **Duplicate** — an intent with more than one execution.
@@ -78,7 +78,7 @@ Expected outcomes are derived from reading the source at the pinned commit (see 
 | H7 | F1-S7 | Batch API, `enclosingTransaction=true`, same key in 2 concurrent batches | Exactly 1 execution; the other batch is rolled back | ≥ 2 executions |
 | H8 | F1-S8 | Error code listed in `idempotency-recoverable-error-codes`, then retry with same key | Key is released; retry executes exactly once | 0 or ≥ 2 executions after the retry |
 
-**Reference-system predictions (R):** R1 = H1 holds; R2 = H2 holds; R3 = duplicates occur without a key (its API requires a key, so the no-key run uses the kit's raw-HTTP client and expects a 400 rejection with 0 executions); R4 = same key with a different payload is rejected (409/422) with 0 extra executions; R6 = 0 executions and a definitive answer after restart. A refuted R-prediction is reported as a defect in the reference system and fixed in public.
+**Reference-system predictions (R):** R1 = H1 holds; R2 = H2 holds; R3 = duplicates occur without a key (its API requires a key, so the no-key run sends a fresh key on every attempt, as a client that does not reuse its key would; kit ADR-0003); R4 = same key with a different payload is rejected (409/422) with 0 extra executions; R6 = 0 executions and a definitive answer after restart. A refuted R-prediction is reported as a defect in the reference system and fixed in public.
 
 H5 requires enabling the "Purge Processed Commands" job and its `purge-processed-commands-older-than-days` setting; both ship disabled at the pinned commit (changelog `0075`). H4, H5 and H6 describe behaviour that may be intended. They are measured and reported as behaviour, not labelled defects, until Fineract maintainers have commented (§10).
 
