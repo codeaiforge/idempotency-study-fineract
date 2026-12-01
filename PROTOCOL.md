@@ -9,7 +9,7 @@
 
 ## 1. Research question
 
-> Under network and process failures, does Apache Fineract execute each money-moving API request exactly once — on its legacy command pipeline and on its new command pipeline?
+> Under network and process failures, does Apache Fineract execute each money-moving API request exactly once on the legacy command pipeline that serves those endpoints at the pinned commit?
 
 ## 2. Motivation
 
@@ -55,13 +55,12 @@ This study measures it and publishes the result, including null results.
 | Fault | none · response dropped after commit · response delayed beyond client timeout · JVM killed mid-transaction |
 | Key policy | same key on retry · no key · same key, different payload |
 | Concurrency | 1 · 50 parallel attempts per intent |
-| Pipeline | legacy · new (where the endpoint is available on it) |
 | Database | PostgreSQL · MariaDB |
 | Replicas | 1 · 3 |
 
 **Dependent (measured):** duplicates, missed executions, ledger drift, HTTP status distribution of attempts, time to definitive answer.
 
-**Controlled (held constant):** Fineract commit and image digest, database versions, seed data set (`data/seed.sql`), JVM flags, client timeout (5 s), retry policy (max 5 attempts, exponential backoff 100 ms base, full jitter), host machine (spec recorded in `env/host.txt`), random seeds.
+**Controlled (held constant):** Fineract commit and image digest, database versions, seed data set (`data/seed.sql`), JVM flags, client timeout (5 s), retry policy (max 5 attempts, exponential backoff 100 ms base, full jitter), host machine (spec recorded in `env/host.txt`), random seeds, command pipeline (legacy: the only one serving the three endpoints at the pinned commit, `docs/code-reading.md` §1).
 
 ## 6. Hypotheses
 
@@ -127,7 +126,7 @@ Nothing here is a security vulnerability disclosure. If any finding could let an
 ## 11. Threats to validity
 
 - **Internal** — Toxiproxy timing may not match production failure timing; container scheduling adds noise. Mitigation: fault points are tied to commit events (log-triggered), not wall-clock delays; runs are repeated on two databases.
-- **External** — Three endpoints, one commit, one host, synthetic load. Results do not generalise to other endpoints, versions or deployments with different proxies or gateways.
+- **External** — Three endpoints, one commit, one host, synthetic load. Only the legacy command pipeline is measured; the new pipeline (FINERACT-2485) serves none of the three endpoints at the pinned commit. Results do not generalise to other endpoints, versions or deployments with different proxies or gateways.
 - **Construct** — "Duplicate" counts ledger rows only. Side effects such as external events, webhooks or notifications sent twice are not measured (future work).
 - **Researcher bias** — Hypotheses and pass criteria are fixed by the `prereg-v1` tag; all cells are reported, including nulls; deviations are logged in §12.
 

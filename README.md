@@ -27,7 +27,7 @@ When a payment call times out, can the client safely retry? This study tests Apa
 
 ## Research question
 
-> Under network and process failures, does Apache Fineract execute each money-moving API request exactly once, on its legacy command pipeline and on its new command pipeline?
+> Under network and process failures, does Apache Fineract execute each money-moving API request exactly once on the legacy command pipeline that serves those endpoints at the pinned commit?
 
 ## Why this matters
 
