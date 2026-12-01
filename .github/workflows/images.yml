@@ -24,4 +24,5 @@ jobs:
           PUSH: "1"
           JIB_USER: ${{ github.actor }}
           JIB_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash # -eo pipefail, so a failed build fails the step through tee
         run: env/build.sh | tee -a "$GITHUB_STEP_SUMMARY"

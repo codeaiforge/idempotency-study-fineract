@@ -19,8 +19,9 @@ if [ ! -d "$SRC/.git" ]; then
 fi
 cd "$SRC"
 git reset -q --hard "$SHA"
-# A shallow clone has no tag for Fineract's version plugin to find; this one stays local.
-git tag -f study-a7ba252 "$SHA" >/dev/null
+# A shallow clone has no tag for Fineract's version plugin to find. This local one holds x.y.z but is not one,
+# so the build is versioned 0.1.0-SNAPSHOT, as any develop commit after 0.0.0 is.
+git tag -f 0.0.0-study "$SHA" >/dev/null
 # The MariaDB driver beside the PostgreSQL one in the image (version from Fineract's own BOM).
 sed -i "s|^        implementation 'org.postgresql:postgresql'$|&\n        implementation 'org.mariadb.jdbc:mariadb-java-client'|" fineract-provider/build.gradle
 grep -q "implementation 'org.mariadb.jdbc:mariadb-java-client'" fineract-provider/build.gradle
