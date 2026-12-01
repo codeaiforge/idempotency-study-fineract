@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use or refer to this study, please cite it as below."
+type: dataset
+title: "Exactly-Once Execution of Money-Moving APIs in Apache Fineract: a pre-registered fault-injection study"
+abstract: >-
+  An independent, pre-registered study measuring whether Apache Fineract's loan
+  repayment, savings deposit and account transfer APIs execute each business
+  operation exactly once under lost responses, concurrent retries and process
+  crashes, judged from the database ledger.
+authors:
+  - family-names: Sofianos
+    given-names: Dimitris
+    affiliation: CodeAIForge
+    email: dsofianos@codeaiforge.com
+repository-code: "https://github.com/codeaiforge/idempotency-study-fineract"
+url: "https://github.com/codeaiforge/idempotency-study-fineract"
+license:
+  - Apache-2.0
+  - CC-BY-4.0
+keywords:
+  - idempotency
+  - payments
+  - fault injection
+  - exactly-once
+  - pre-registration
+  - Apache Fineract
+version: "0.1.0-protocol"
+date-released: "2026-12-01"
