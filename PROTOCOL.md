@@ -1,0 +1,151 @@
+# Experiment Protocol — Exactly-Once Execution of Money-Moving APIs in Apache Fineract
+
+**Repository:** `codeaiforge/idempotency-study-fineract`
+**Author:** Dimitris Sofianos, CodeAIForge
+**Protocol version:** 1.2 (draft for pre-registration)
+**Registered:** tag `prereg-v1` — this file must not change after that tag except through a dated entry in [§12 Amendments](#12-amendments).
+
+---
+
+## 1. Research question
+
+> Under network and process failures, does Apache Fineract execute each money-moving API request exactly once — on its legacy command pipeline and on its new command pipeline?
+
+## 2. Motivation
+
+Clients of payment systems retry when a call times out. If the server already committed the first attempt, a non-idempotent retry posts the operation twice (double repayment, double transfer).
+
+Fineract added a new idempotency layer in FINERACT-2485 (merged 24–30 Nov 2026). At commit `a7ba252` the money-moving endpoints — loan transactions, savings transactions, account transfers — still use the legacy pipeline. Their behaviour under failure has not been measured with fault injection.
+
+This study measures it and publishes the result, including null results.
+
+## 3. System under test
+
+| Item | Value |
+| --- | --- |
+| Fineract source | `apache/fineract`, branch `develop`, commit `a7ba25277839265ffba896562533a0789daa4db6` |
+| Fineract image | built from that commit; image digest recorded in `env/versions.lock` |
+| Databases | PostgreSQL 16.x, MariaDB 11.x (exact digests in `env/versions.lock`) |
+| Replicas | 1 and 3 behind an HAProxy round-robin load balancer |
+| Fault injector | Toxiproxy (version in `env/versions.lock`) |
+| Client | `fineract-client-feign` from the same commit |
+| Endpoints | `POST /loans/{id}/transactions?command=repayment`, `POST /savingsaccounts/{id}/transactions?command=deposit`, `POST /accounttransfers` |
+| Harness | Payment Correctness Kit (`codeaiforge/payment-correctness-kit`), version pinned in `env/versions.lock`; Fineract is reached through the kit's `fineract` target adapter |
+| Reference system | `codeaiforge/java-payment-service`, commit pinned in `env/versions.lock`, via the kit's `reference` target adapter |
+
+**Why a reference system.** `java-payment-service` is designed for exactly-once handling (idempotency keys with payload check, unknown-outcome handling, transactional outbox). Running the same cells against it shows what the expected "correct" outcome looks like under identical faults. It is a comparison, not a competitor: the study does not rank the two systems.
+
+## 4. Definitions
+
+- **Intent** — one business operation the client means to perform once. Each intent has a client-generated `intent_id` (UUIDv7) recorded in the client log *before* the first attempt.
+- **Attempt** — one HTTP request sent for an intent. An intent has ≥ 1 attempts.
+- **Execution** — a ledger row created for an intent in `m_loan_transaction`, `m_savings_account_transaction` or `m_account_transfer_transaction` (not reversed).
+- **Duplicate** — an intent with more than one execution.
+- **Missed execution** — an intent the client was told succeeded, with zero executions.
+- **Ledger drift** — Σ over accounts of |actual balance − expected balance|, in currency units, where expected balance is computed from the client intent log alone.
+- **Definitive answer** — the client receives a response from which success or failure of the intent can be determined (2xx replay, 4xx with a stored outcome) within T = 60 s of the first attempt.
+
+## 5. Variables
+
+**Independent (varied):**
+
+| Variable | Levels |
+| --- | --- |
+| System | Fineract · reference system (H1–H4 and H6 only) |
+| Fault | none · response dropped after commit · response delayed beyond client timeout · JVM killed mid-transaction |
+| Key policy | same key on retry · no key · same key, different payload |
+| Concurrency | 1 · 50 parallel attempts per intent |
+| Pipeline | legacy · new (where the endpoint is available on it) |
+| Database | PostgreSQL · MariaDB |
+| Replicas | 1 · 3 |
+
+**Dependent (measured):** duplicates, missed executions, ledger drift, HTTP status distribution of attempts, time to definitive answer.
+
+**Controlled (held constant):** Fineract commit and image digest, database versions, seed data set (`data/seed.sql`), JVM flags, client timeout (5 s), retry policy (max 5 attempts, exponential backoff 100 ms base, full jitter), host machine (spec recorded in `env/host.txt`), random seeds.
+
+## 6. Hypotheses
+
+Expected outcomes are derived from reading the source at the pinned commit (see `docs/code-reading.md`). Each hypothesis states what would refute it.
+
+| ID | Kit scenario | Condition | Prediction | Refuted if |
+| --- | --- | --- | --- | --- |
+| H1 | F1-S1 | Same key, 50 concurrent attempts, no fault | Exactly 1 execution per intent; other attempts get 425 | Any intent has ≥ 2 executions |
+| H2 | F1-S2 | Same key, response dropped after commit, retry | 0 duplicates; retry gets the stored success replayed | Any duplicate, or retry lacks a definitive answer |
+| H3 | F1-S3 | No key, response dropped after commit, retry | Duplicates occur (no protection by design) | 0 duplicates in all trials (would also invalidate the harness — see §7) |
+| H4 | F1-S4 | Same key reused with a different payload (legacy) | Stored result of the first request is replayed; second payload not executed; no rejection | Request is rejected with 409/422, or second payload executes |
+| H5 | F1-S5 | Same key retried after "Purge Processed Commands" removed the record | Request executes again | Request is replayed or rejected |
+| H6 | F1-S6 | JVM killed after the command row is written, before outcome is recorded | 0 executions (transaction rolled back); retries get 425 until the end of the run | Any execution, or a definitive answer is returned |
+| H7 | F1-S7 | Batch API, `enclosingTransaction=true`, same key in 2 concurrent batches | Exactly 1 execution; the other batch is rolled back | ≥ 2 executions |
+| H8 | F1-S8 | Error code listed in `idempotency-recoverable-error-codes`, then retry with same key | Key is released; retry executes exactly once | 0 or ≥ 2 executions after the retry |
+
+**Reference-system predictions (R):** R1 = H1 holds; R2 = H2 holds; R3 = duplicates occur without a key (its API requires a key, so the no-key run uses the kit's raw-HTTP client and expects a 400 rejection with 0 executions); R4 = same key with a different payload is rejected (409/422) with 0 extra executions; R6 = 0 executions and a definitive answer after restart. A refuted R-prediction is reported as a defect in the reference system and fixed in public.
+
+H5 requires enabling the "Purge Processed Commands" job and its `purge-processed-commands-older-than-days` setting; both ship disabled at the pinned commit (changelog `0075`). H4, H5 and H6 describe behaviour that may be intended. They are measured and reported as behaviour, not labelled defects, until Fineract maintainers have commented (§10).
+
+## 7. Controls
+
+| Control | Purpose | Pass criterion |
+| --- | --- | --- |
+| **Positive control** = H3 (kit `F1-S3`) | Proves the harness can detect a duplicate | ≥ 1 duplicate observed. If not, **all** zero-duplicate results are void. |
+| **Negative control** (kit `C0`) | Proves the harness does not invent duplicates or drift | Fault = none, key = same, concurrency = 1: 0 duplicates, 0 drift |
+| **Seeded defect** | Tests the test | Run H2 against a Fineract build with the idempotency check removed (`patches/break-idempotency.patch`); the kit must report duplicates |
+
+Controls run first. If any control fails, the experiment stops and the harness is fixed under a §12 amendment.
+
+## 8. Sample size and statistics
+
+- Each trial = one intent with its retries, on a fresh account balance.
+- For a hypothesis predicting **zero** events, n = 3,000 trials per cell. If 0 events are observed, the one-sided 95% upper bound on the event rate is ≈ 3/n = **0.1%** (rule of three).
+- For hypotheses predicting events (H3, H5), n = 1,000; report the rate with a Wilson 95% confidence interval.
+- No significance testing between cells is planned; results are reported per cell.
+- Seeds: first 8 bytes (big-endian signed `long`) of SHA-256 over the UTF-8 string `"<scenario_id>|<cell_id>|<run_index>"`, as implemented by the kit; listed in each result row.
+
+## 9. Procedure
+
+0. Score Fineract's money endpoints with the CodeAIForge Payment-Services Scorecard (16 questions) from documentation and code reading only. Commit the scores to `scorecard/before.md` before the `prereg-v1` tag.
+1. Pin the environment: kit tag, Fineract commit and image digests in `env/versions.lock`.
+2. Load the seed data: `data/seed.sql` (accounts, loans, savings accounts with known balances).
+3. Run the controls: `pck controls --target fineract --config cells/<cell>.yaml`. Stop on failure.
+4. Run each hypothesis cell: `pck run <F1-Sn> --target fineract --config cells/<cell>.yaml --n <n>`. Cells are listed in `cells/` (database × replicas).
+5. After each trial the kit's **oracle** queries the Fineract database on a separate read-only connection, never through the Fineract API, and compares ledger rows with the client intent log. The queries used are versioned in the kit's `fineract` adapter at the pinned tag.
+6. Raw results go to `results/<F1-Sn>/<cell>/<run>.csv`, one row per trial: `intent_id, attempts, statuses, executions, drift, time_to_answer_ms, seed`.
+7. `pck report results/` produces `results/summary.md`. No manual edits to result files.
+8. Re-score with the scorecard using the measured results (`scorecard/after.md`). Report every score that changed and the evidence that changed it.
+
+**Change control.** The repository runs `codeaiforge/git-native-sdlc-controls` in CI. Every change gets a risk tier and an audit record, and AI-assisted changes are marked as such in git. Changes touching `PROTOCOL.md`, `env/versions.lock`, `cells/` or `results/` are high tier and need a recorded independent reviewer. This makes the claim "no change to hypotheses, oracle or analysis after `prereg-v1` without a §12 amendment" checkable from the git history alone.
+
+## 10. Review and disclosure
+
+1. Before publication, post the method and per-hypothesis results to `dev@fineract.apache.org` and request maintainer comment, especially on H4, H5, H6.
+2. Wait at least 14 days for replies. Quote replies (with permission) in the report.
+3. File JIRA issues only for behaviour that maintainers confirm is unintended.
+4. If H1 holds, post the evidence on FINERACT-2096 and suggest closing it.
+5. Offer the kit's F1 scenarios (or a subset) to Fineract as end-to-end tests.
+
+Nothing here is a security vulnerability disclosure. If any finding could let an attacker move funds, it goes privately to `security@apache.org` first and is withheld from publication until resolved.
+
+## 11. Threats to validity
+
+- **Internal** — Toxiproxy timing may not match production failure timing; container scheduling adds noise. Mitigation: fault points are tied to commit events (log-triggered), not wall-clock delays; runs are repeated on two databases.
+- **External** — Three endpoints, one commit, one host, synthetic load. Results do not generalise to other endpoints, versions or deployments with different proxies or gateways.
+- **Construct** — "Duplicate" counts ledger rows only. Side effects such as external events, webhooks or notifications sent twice are not measured (future work).
+- **Researcher bias** — Hypotheses and pass criteria are fixed by the `prereg-v1` tag; all cells are reported, including nulls; deviations are logged in §12.
+
+## 12. Amendments
+
+| Date | Section | Change | Reason |
+| --- | --- | --- | --- |
+| — | — | — | — |
+
+## 13. Outputs
+
+- `results/summary.md` — table per hypothesis: n, events, rate, 95% interval, status distribution, verdict (holds / refuted), with the reference-system result beside each Fineract result where run
+- `scorecard/before.md` and `scorecard/after.md` — scorecard results with evidence links
+- Figures and carousel built with the CodeAIForge Information Design System
+- A `java-payment-service` tutorial episode: testing unknown outcomes with the kit
+- Case study page on codeaiforge.com: question → method → controls → results → threats to validity → upstream outcome → reproduction link
+- Upstream links: dev-list thread, JIRA comments, PR (if any)
+
+## 14. Licence
+
+Study code (adapters, scenarios, oracle, analysis): Apache License 2.0. Results and text: CC BY 4.0. The kit is licensed separately under Apache 2.0 in `codeaiforge/payment-correctness-kit`.
