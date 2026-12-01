@@ -29,7 +29,7 @@ If `docs/code-reading.md` misreads Fineract's source, open an issue citing file 
 
 ## Sign-off
 
-All commits must be signed off under the [Developer Certificate of Origin](https://developercertificate.org/) (`git commit -s`). AI-assisted commits carry the trailer `AI-Assisted: yes (<tool>)`.
+All commits must be signed off under the [Developer Certificate of Origin](https://developercertificate.org/) (`git commit -s`). AI-assisted commits carry the trailers `AI-Assisted: true` and `AI-Tool: <tool>`.
 
 ## Licence
 

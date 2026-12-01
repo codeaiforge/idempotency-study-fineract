@@ -12,7 +12,7 @@
 
 ## Checklist
 
-- [ ] Commits signed off (DCO); `AI-Assisted:` trailer where applicable
+- [ ] Commits signed off (DCO); `AI-Assisted:` and `AI-Tool:` trailers where applicable
 - [ ] No experimental runs before `prereg-v1`
 - [ ] No hand-edited result files
 - [ ] Claims about Fineract code cite file and line at the pinned commit

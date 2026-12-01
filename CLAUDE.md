@@ -23,7 +23,7 @@ If a task conflicts with any of these, stop and ask.
 ## Commits and pull requests
 
 - Conventional Commits; scope by area: `docs(protocol)`, `docs(code-reading)`, `data(results)`, `build(env)`, `ci`.
-- Every commit is signed off (`git commit -s`) and carries `AI-Assisted: yes (Claude Code)` when you author it.
+- Every commit is signed off (`git commit -s`) and carries the trailers `AI-Assisted: true` and `AI-Tool: claude-code` when you author it.
 - Changes to `PROTOCOL.md`, `env/versions.lock`, `cells/` or `results/` are **high risk**: say so in the PR and request human review. Never merge them yourself.
 - Results are committed in their own commits, separate from any analysis or text changes, with the exact `pck` command in the commit body.
 
