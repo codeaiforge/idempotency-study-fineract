@@ -1,0 +1,27 @@
+name: images
+
+# Builds and publishes the two Apache Fineract® images the study runs (kit ADR-0011) with env/build.sh.
+# Run by hand only: a new build gets new digests, which env/versions.lock must then pin.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: zulu # as Fineract's own image build at the pinned commit
+          java-version: "25"
+      - name: Build and push
+        env:
+          PUSH: "1"
+          JIB_USER: ${{ github.actor }}
+          JIB_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: env/build.sh | tee -a "$GITHUB_STEP_SUMMARY"
