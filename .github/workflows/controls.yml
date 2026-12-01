@@ -1,0 +1,66 @@
+name: controls
+
+# Change control as PROTOCOL.md §9 describes: every change is tiered from the paths it
+# touches by codeaiforge/git-native-sdlc-controls, and its evidence record is kept.
+# Changes land on main by direct push (one maintainer), so a push run records the
+# approver controls as required and not verified; it never reports them as met.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  SDLC_CONTROLS_VERSION: "0.3.0"
+  # sha256 of sdlc-controls_0.3.0_linux_amd64.tar.gz, checked against the release's checksums.txt
+  SDLC_CONTROLS_SHA256: "15348b5cf00315650b2e43861c6b79e20ae2f93fe0b6e25317977a03a906989d"
+
+jobs:
+  tier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Install sdlc-controls (pinned and checksummed)
+        run: |
+          set -euo pipefail
+          f="sdlc-controls_${SDLC_CONTROLS_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$f" "https://github.com/codeaiforge/git-native-sdlc-controls/releases/download/v${SDLC_CONTROLS_VERSION}/$f"
+          echo "${SDLC_CONTROLS_SHA256}  $f" | sha256sum -c -
+          tar xzf "$f" sdlc-controls
+          ./sdlc-controls version
+      - name: Tier this change
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR: ${{ github.event.pull_request.user.login || github.actor }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -o pipefail
+          if [ -n "${PR}" ]; then
+            base="${BASE_SHA}"; head="${HEAD_SHA}"; id="PR-${PR}"
+          else
+            base="${BEFORE}"; head="${AFTER}"; id="push-${AFTER}"
+            # first push of a branch, or an unreachable "before": tier the pushed commit alone
+            case "${base}" in *[!0]*) ;; *) base="${head}~1" ;; esac
+            git cat-file -e "${base}^{commit}" 2>/dev/null || base="${head}~1"
+          fi
+          ./sdlc-controls tier \
+            --base "${base}" --head "${head}" \
+            --config .github/sdlc-controls/components.yaml \
+            --change-id "${id}" --author "${AUTHOR}" \
+            --evidence-out evidence.json | tee tier.txt
+          { echo '## SDLC controls'; echo; echo '```'; cat tier.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the evidence record
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sdlc-controls-evidence
+          path: evidence.json
+          if-no-files-found: warn

@@ -1,0 +1,47 @@
+# Component map for codeaiforge/git-native-sdlc-controls (PROTOCOL.md §9, change control).
+# Every change is tiered by the paths it touches; the highest-risk paths are the ones the
+# pre-registration depends on. schema_version is the format; version is this map's revision.
+schema_version: component-map/0
+version: 1
+defaults:
+  unmatched_path_tier: high
+  breadth_threshold: 4
+components:
+  # Hypotheses, predictions, sample sizes, pass criteria: frozen by prereg-v1.
+  - id: protocol
+    match: ["PROTOCOL.md"]
+    criticality: critical
+    shared: false
+
+  # What a run depends on and what it produced (CLAUDE.md invariants 3 and 6).
+  - id: environment-and-cells
+    match: ["env/**", "cells/**"]
+    criticality: critical
+    shared: false
+
+  - id: results
+    match: ["results/**"]
+    criticality: critical
+    shared: false
+
+  # Inputs to the controls: seed data and the seeded-defect patch.
+  - id: control-inputs
+    match: ["data/**", "patches/**"]
+    criticality: high
+    shared: false
+
+  # The integrity guards themselves.
+  - id: ci
+    match: [".github/**"]
+    criticality: high
+    shared: false
+
+  - id: code-reading-and-scorecard
+    match: ["docs/**", "scorecard/**"]
+    criticality: medium
+    shared: false
+
+  - id: project-meta
+    match: ["*.md", "LICENSE", "LICENSE-CC-BY-4.0.txt", "NOTICE", "CITATION.cff", ".gitignore"]
+    criticality: low
+    shared: false
