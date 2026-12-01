@@ -2,7 +2,7 @@
 
 **Repository:** `codeaiforge/idempotency-study-fineract`
 **Author:** Dimitris Sofianos, CodeAIForge
-**Protocol version:** 1.3 (draft for pre-registration)
+**Protocol version:** 1.4 (draft for pre-registration)
 **Registered:** tag `prereg-v1` — this file must not change after that tag except through a dated entry in [§12 Amendments](#12-amendments).
 
 ---
@@ -37,9 +37,9 @@ This study measures it and publishes the result, including null results.
 
 ## 4. Definitions
 
-- **Intent** — one business operation the client means to perform once. Each intent has a client-generated `intent_id` (a version-4 UUID derived from the trial's seed, so the seed reproduces it) recorded in the client log *before* the first attempt.
+- **Intent** — one business operation the client means to perform once. Each intent has a client-generated `intent_id` (a version-4 UUID derived from the trial's seed, so the seed reproduces it) recorded in the client log *before* the first attempt. Every attempt carries it as `receiptNumber`, with `paymentTypeId` 1, which Fineract stores in `m_payment_detail` (non-unique indexes only; kit ADR-0012). `externalId` is not used: its unique indexes on the transaction tables would turn a duplicate into a rejected insert and hide it, and the transfer endpoint does not store it.
 - **Attempt** — one HTTP request sent for an intent. An intent has ≥ 1 attempts.
-- **Execution** — a ledger row created for an intent in `m_loan_transaction`, `m_savings_account_transaction` or `m_account_transfer_transaction` (not reversed).
+- **Execution** — a ledger row created for an intent, not reversed, whose payment detail carries the intent's `receipt_number`: a repayment in `m_loan_transaction`, a deposit in `m_savings_account_transaction`, or a transfer in `m_account_transfer_transaction` (one per transfer; its withdrawal and deposit rows are not counted again).
 - **Duplicate** — an intent with more than one execution.
 - **Missed execution** — an intent the client was told succeeded, with zero executions.
 - **Ledger drift** — Σ over accounts of |actual balance − expected balance|, in currency units, where expected balance is computed from the client intent log alone.
@@ -57,10 +57,11 @@ This study measures it and publishes the result, including null results.
 | Concurrency | 1 · 50 parallel attempts per intent |
 | Database | PostgreSQL · MariaDB |
 | Replicas | 1 · 3 |
+| Endpoint | loan repayment · savings deposit · account transfer (one per Fineract cell; kit ADR-0013) |
 
 **Dependent (measured):** duplicates, missed executions, ledger drift, HTTP status distribution of attempts, time to definitive answer.
 
-**Controlled (held constant):** Fineract commit and image digest, database versions, seed data set (`data/seed.sql`), JVM flags, client timeout (5 s), retry policy (max 5 attempts, exponential backoff 100 ms base, full jitter), host machine (spec recorded in `env/host.txt`), random seeds, command pipeline (legacy: the only one serving the three endpoints at the pinned commit, `docs/code-reading.md` §1).
+**Controlled (held constant):** Fineract commit and image digest, database versions, account setup (one fresh account per trial, created through Fineract's API when the target starts, before the controls; setup calls are not attempts and appear in no result; kit ADR-0014), JVM flags, client timeout (5 s), retry policy (max 5 attempts, exponential backoff 100 ms base, full jitter), host machine (spec recorded in `env/host.txt`), random seeds, command pipeline (legacy: the only one serving the three endpoints at the pinned commit, `docs/code-reading.md` §1).
 
 ## 6. Hypotheses
 
@@ -94,6 +95,7 @@ Controls run first. If any control fails, the experiment stops and the harness i
 ## 8. Sample size and statistics
 
 - Each trial = one intent with its retries, on a fresh account balance.
+- A Fineract cell is database × replicas × endpoint: 2 × 2 × 3 = 12 cells, named `fineract-<db>-r<replicas>-<endpoint>`. The reference system runs one cell, `reference-postgres-r1`. The n below applies to every cell, so each endpoint is measured at the full n.
 - For a hypothesis predicting **zero** events, n = 3,000 trials per cell. If 0 events are observed, the one-sided 95% upper bound on the event rate is ≈ 3/n = **0.1%** (rule of three).
 - For hypotheses predicting events (H3, H5), n = 1,000; report the rate with a Wilson 95% confidence interval.
 - No significance testing between cells is planned; results are reported per cell.
@@ -103,9 +105,9 @@ Controls run first. If any control fails, the experiment stops and the harness i
 
 0. Score Fineract's money endpoints with the CodeAIForge Payment-Services Scorecard (16 questions) from documentation and code reading only. Commit the scores to `scorecard/before.md` before the `prereg-v1` tag.
 1. Pin the environment: kit tag, Fineract commit and image digests in `env/versions.lock`.
-2. Load the seed data: `data/seed.sql` (accounts, loans, savings accounts with known balances).
-3. Run the controls: `pck controls --target fineract --config cells/<cell>.yaml`. Stop on failure.
-4. Run each hypothesis cell: `pck run <F1-Sn> --target fineract --config cells/<cell>.yaml --n <n>`. Cells are listed in `cells/` (database × replicas).
+2. Start the cell: the kit starts Fineract and its database from the digests in `env/versions.lock` and creates one fresh account per trial through Fineract's API.
+3. Run the controls on the cell: `pck controls --target fineract --db <db> --replicas <r> --endpoint <endpoint> --n <n>`. Stop on failure.
+4. Run each hypothesis on the cell: `pck run <F1-Sn> --target fineract --db <db> --replicas <r> --endpoint <endpoint> --n <n>`. The cells and their exact commands are listed in `cells/README.md`. Timeout and retry policy are not flags, so no cell can change them (kit ADR-0016).
 5. After each trial the kit's **oracle** queries the Fineract database on a separate read-only connection, never through the Fineract API, and compares ledger rows with the client intent log. The queries used are versioned in the kit's `fineract` adapter at the pinned tag.
 6. Raw results go to `results/<F1-Sn>/<cell>/<run>.csv`, one row per trial: `intent_id, attempts, statuses, executions, drift, time_to_answer_ms, seed`.
 7. `pck report results/` produces `results/summary.md`. No manual edits to result files.
@@ -125,7 +127,7 @@ Nothing here is a security vulnerability disclosure. If any finding could let an
 
 ## 11. Threats to validity
 
-- **Internal** — Toxiproxy timing may not match production failure timing; container scheduling adds noise. Mitigation: fault points are tied to commit events (log-triggered), not wall-clock delays; runs are repeated on two databases.
+- **Internal** — Toxiproxy timing may not match production failure timing; container scheduling adds noise. Mitigation: every fault fires on a database signal, never on a wall-clock delay or a log line. The kit polls Fineract's database on the oracle's read-only connection: a lost or delayed response is held back until the intent's ledger row (§4) is visible there, so it is committed; the JVM is killed once the attempt's `m_portfolio_command_source` row is visible with status 4 (under processing) and the ledger row is not (kit ADR-0002, ADR-0015). Runs are repeated on two databases.
 - **External** — Three endpoints, one commit, one host, synthetic load. Only the legacy command pipeline is measured; the new pipeline (FINERACT-2485) serves none of the three endpoints at the pinned commit. Results do not generalise to other endpoints, versions or deployments with different proxies or gateways.
 - **Construct** — "Duplicate" counts ledger rows only. Side effects such as external events, webhooks or notifications sent twice are not measured (future work).
 - **Researcher bias** — Hypotheses and pass criteria are fixed by the `prereg-v1` tag; all cells are reported, including nulls; deviations are logged in §12.

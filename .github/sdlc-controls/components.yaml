@@ -24,9 +24,9 @@ components:
     criticality: critical
     shared: false
 
-  # Inputs to the controls: seed data and the seeded-defect patch.
+  # Input to the seeded-defect control.
   - id: control-inputs
-    match: ["data/**", "patches/**"]
+    match: ["patches/**"]
     criticality: high
     shared: false
 

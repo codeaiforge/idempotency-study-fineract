@@ -63,7 +63,6 @@ Reproduction instructions will be added here with the `prereg-v1` tag.
 | `scorecard/` | Payment-Services Scorecard before and after the measurements |
 | `env/` | Pinned versions (kit tag, Fineract commit, image digests) |
 | `cells/` | Run configurations (database × replicas) |
-| `data/` | Seed data |
 | `patches/` | Seeded-defect patch used to test the test |
 | `results/` | Raw CSV results and generated summaries (never hand-edited) |
 

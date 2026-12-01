@@ -1,7 +1,23 @@
 # cells/
 
-One YAML file per experimental cell, passed to `pck` with `--config`. Cell IDs follow the kit's format, e.g. `fineract-postgres-r1`, `fineract-mariadb-r3`, `reference-postgres-r1`.
+A cell is set by `pck`'s flags, not a file (kit ADR-0016): `--target`, `--db`, `--replicas` and, for Apache Fineract®, `--endpoint`. The kit derives the cell id from them: `<target>-<db>-r<replicas>`, then `-<endpoint>`. Client timeout (5 s) and retry policy (max 5 attempts, exponential backoff with 100 ms base and full jitter) are fixed in the kit and are not flags, so no cell can change them.
 
-Each file sets: target, database, replica count, client timeout (5 s), retry policy (max 5 attempts, exponential backoff with 100 ms base and full jitter) and n per scenario, exactly as in `PROTOCOL.md` §5 and §8.
+| Cell | Flags |
+| --- | --- |
+| `fineract-postgres-r1-repayment` | `--target fineract --db postgres --replicas 1 --endpoint repayment` |
+| `fineract-postgres-r1-deposit` | `--target fineract --db postgres --replicas 1 --endpoint deposit` |
+| `fineract-postgres-r1-transfer` | `--target fineract --db postgres --replicas 1 --endpoint transfer` |
+| `fineract-postgres-r3-repayment` | `--target fineract --db postgres --replicas 3 --endpoint repayment` |
+| `fineract-postgres-r3-deposit` | `--target fineract --db postgres --replicas 3 --endpoint deposit` |
+| `fineract-postgres-r3-transfer` | `--target fineract --db postgres --replicas 3 --endpoint transfer` |
+| `fineract-mariadb-r1-repayment` | `--target fineract --db mariadb --replicas 1 --endpoint repayment` |
+| `fineract-mariadb-r1-deposit` | `--target fineract --db mariadb --replicas 1 --endpoint deposit` |
+| `fineract-mariadb-r1-transfer` | `--target fineract --db mariadb --replicas 1 --endpoint transfer` |
+| `fineract-mariadb-r3-repayment` | `--target fineract --db mariadb --replicas 3 --endpoint repayment` |
+| `fineract-mariadb-r3-deposit` | `--target fineract --db mariadb --replicas 3 --endpoint deposit` |
+| `fineract-mariadb-r3-transfer` | `--target fineract --db mariadb --replicas 3 --endpoint transfer` |
+| `reference-postgres-r1` | `--target reference --db postgres --replicas 1` (H1–H4 and H6 only) |
 
-Added before `prereg-v1`; frozen afterwards except by amendment.
+Every cell runs `pck controls <flags> --n <n>`, then `pck run <F1-Sn> <flags> --n <n>`, with n from `PROTOCOL.md` §8: 3,000 for a scenario predicting zero events, 1,000 for H3 and H5.
+
+Frozen by `prereg-v1`; changed afterwards only by a `PROTOCOL.md` §12 amendment.
