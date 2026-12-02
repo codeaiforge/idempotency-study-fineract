@@ -2,7 +2,7 @@
 
 **Repository:** `codeaiforge/idempotency-study-fineract`
 **Author:** Dimitris Sofianos, CodeAIForge
-**Protocol version:** 1.4 (draft for pre-registration)
+**Protocol version:** 1.5 (draft for pre-registration)
 **Registered:** tag `prereg-v1` — this file must not change after that tag except through a dated entry in [§12 Amendments](#12-amendments).
 
 ---
@@ -25,8 +25,8 @@ This study measures it and publishes the result, including null results.
 | --- | --- |
 | Fineract source | `apache/fineract`, branch `develop`, commit `a7ba25277839265ffba896562533a0789daa4db6` |
 | Fineract image | built from that commit; image digest recorded in `env/versions.lock` |
-| Databases | PostgreSQL 16.x, MariaDB 11.x (exact digests in `env/versions.lock`) |
-| Replicas | 1 and 3 behind an HAProxy round-robin load balancer |
+| Databases | PostgreSQL 16.x; MariaDB 11.8, the 11.x long-term release, with Fineract's own server settings (`innodb_snapshot_isolation=OFF`, `utf8mb4`, `utf8mb4_unicode_ci`) plus `skip-name-resolve` (kit ADR-0022). Exact digests in `env/versions.lock` |
+| Replicas | 1 and 3, behind an HAProxy round-robin load balancer at both levels, so the network path is the same (kit ADR-0017) |
 | Fault injector | Toxiproxy (version in `env/versions.lock`) |
 | Client | the kit's HTTP client (JDK `java.net.http`), one request per attempt (kit ADR-0006) |
 | Endpoints | `POST /loans/{id}/transactions?command=repayment`, `POST /savingsaccounts/{id}/transactions?command=deposit`, `POST /accounttransfers` |
@@ -82,20 +82,26 @@ Expected outcomes are derived from reading the source at the pinned commit (see 
 
 H5 requires enabling the "Purge Processed Commands" job and its `purge-processed-commands-older-than-days` setting; both ship disabled at the pinned commit (changelog `0075`). H4, H5 and H6 describe behaviour that may be intended. They are measured and reported as behaviour, not labelled defects, until Fineract maintainers have commented (§10).
 
+How the kit drives H5, H6 and H8, so that each condition comes from Fineract's own behaviour:
+
+- **H5:** the kit sets `purge-processed-commands-older-than-days` to 0 through Fineract's configuration API, runs the job on demand, and waits until the intent's command row is gone. No clock is moved and the kit writes nothing to the database (kit ADR-0020).
+- **H6:** see §11 for the kill window.
+- **H8:** the recoverable error is raised through Fineract's own API while the command is processed, after its key is stored. A savings deposit or transfer fails while the account (a transfer's source) is blocked (`error.msg.saving.account.blocked.transaction.not.allowed`), then the account is unblocked. A loan repayment fails while the loan's disbursement is undone (`error.msg.loan.must.be.active.fully.paid.or.overpaid`), then the disbursement is made again on the same date and amount. Both codes are added to `idempotency-recoverable-error-codes`. A trial whose first attempt executed stops the run (kit ADR-0023).
+
 ## 7. Controls
 
 | Control | Purpose | Pass criterion |
 | --- | --- | --- |
 | **Positive control** = H3 (kit `F1-S3`) | Proves the harness can detect a duplicate | ≥ 1 duplicate observed. If not, **all** zero-duplicate results are void. |
 | **Negative control** (kit `C0`) | Proves the harness does not invent duplicates or drift | Fault = none, key = same, concurrency = 1: 0 duplicates, 0 drift |
-| **Seeded defect** | Tests the test | Run H2 against a Fineract build with the idempotency check removed (`patches/break-idempotency.patch`); the kit must report duplicates |
+| **Seeded defect** | Tests the test | Run H2 against a Fineract build with the idempotency check removed (`patches/break-idempotency.patch`); the kit must report ≥ 1 duplicate. Run on every Fineract cell, n = 1,000, as a cell of its own (`--seeded-defect`, cell id suffixed `-seeded-defect`; kit ADR-0024), controls first |
 
 Controls run first. If any control fails, the experiment stops and the harness is fixed under a §12 amendment.
 
 ## 8. Sample size and statistics
 
 - Each trial = one intent with its retries, on a fresh account balance.
-- A Fineract cell is database × replicas × endpoint: 2 × 2 × 3 = 12 cells, named `fineract-<db>-r<replicas>-<endpoint>`. The reference system runs one cell, `reference-postgres-r1`. The n below applies to every cell, so each endpoint is measured at the full n.
+- A Fineract cell is database × replicas × endpoint: 2 × 2 × 3 = 12 cells, named `fineract-<db>-r<replicas>-<endpoint>`. The reference system runs one cell, `reference-postgres-r1`. The seeded-defect control (§7) adds one cell per Fineract cell. The n below applies to every cell, so each endpoint is measured at the full n.
 - For a hypothesis predicting **zero** events, n = 3,000 trials per cell. If 0 events are observed, the one-sided 95% upper bound on the event rate is ≈ 3/n = **0.1%** (rule of three).
 - For hypotheses predicting events (H3, H5), n = 1,000; report the rate with a Wilson 95% confidence interval.
 - No significance testing between cells is planned; results are reported per cell.
@@ -108,7 +114,7 @@ Controls run first. If any control fails, the experiment stops and the harness i
 2. Start the cell: the kit starts Fineract and its database from the digests in `env/versions.lock` and creates one fresh account per trial through Fineract's API.
 3. Run the controls on the cell: `pck controls --target fineract --db <db> --replicas <r> --endpoint <endpoint> --n <n>`. Stop on failure.
 4. Run each hypothesis on the cell: `pck run <F1-Sn> --target fineract --db <db> --replicas <r> --endpoint <endpoint> --n <n>`. The cells and their exact commands are listed in `cells/README.md`. Timeout and retry policy are not flags, so no cell can change them (kit ADR-0016).
-5. After each trial the kit's **oracle** queries the Fineract database on a separate read-only connection, never through the Fineract API, and compares ledger rows with the client intent log. The queries used are versioned in the kit's `fineract` adapter at the pinned tag.
+5. After each trial the kit's **oracle** queries the Fineract database on a separate read-only connection, never through the Fineract API, and compares ledger rows with the client intent log. The queries used are versioned in the kit's `fineract` adapter at the pinned tag. For H6 only, the kit also holds a row lock on a second, write-capable connection (§11); that connection writes no rows and decides no verdict.
 6. Raw results go to `results/<F1-Sn>/<cell>/<run>.csv`, one row per trial: `intent_id, attempts, statuses, executions, drift, time_to_answer_ms, seed`.
 7. `pck report results/` produces `results/summary.md`. No manual edits to result files.
 8. Re-score with the scorecard using the measured results (`scorecard/after.md`). Report every score that changed and the evidence that changed it.
@@ -127,7 +133,7 @@ Nothing here is a security vulnerability disclosure. If any finding could let an
 
 ## 11. Threats to validity
 
-- **Internal** — Toxiproxy timing may not match production failure timing; container scheduling adds noise. Mitigation: every fault fires on a database signal, never on a wall-clock delay or a log line. The kit polls Fineract's database on the oracle's read-only connection: a lost or delayed response is held back until the intent's ledger row (§4) is visible there, so it is committed; the JVM is killed once the attempt's `m_portfolio_command_source` row is visible with status 4 (under processing) and the ledger row is not (kit ADR-0002, ADR-0015). Runs are repeated on two databases.
+- **Internal** — Toxiproxy timing may not match production failure timing; container scheduling adds noise. Mitigation: every fault fires on a database signal, never on a wall-clock delay or a log line. The kit polls Fineract's database on the oracle's read-only connection: a lost or delayed response is held back until the intent's ledger row (§4) is visible there, so it is committed; for the kill, the kit holds `SELECT … FOR UPDATE` on the trial's account row (the loan, or the savings account: a transfer's source) on that second connection, so Fineract's business transaction blocks and cannot commit. Once an `m_portfolio_command_source` row with status 4 (under processing) whose stored request carries the intent id is visible, the replica whose session waits on that lock is killed with SIGKILL and started again, then the lock is released and the dead transaction rolls back (kit ADR-0002, ADR-0015, ADR-0018). The lock decides only when the kill happens, never whether it hits a claimed, uncommitted command. On the reference system the window is a share lock on its payment table (kit ADR-0019). Runs are repeated on two databases.
 - **External** — Three endpoints, one commit, one host, synthetic load. Only the legacy command pipeline is measured; the new pipeline (FINERACT-2485) serves none of the three endpoints at the pinned commit. Results do not generalise to other endpoints, versions or deployments with different proxies or gateways.
 - **Construct** — "Duplicate" counts ledger rows only. Side effects such as external events, webhooks or notifications sent twice are not measured (future work).
 - **Researcher bias** — Hypotheses and pass criteria are fixed by the `prereg-v1` tag; all cells are reported, including nulls; deviations are logged in §12.

@@ -20,4 +20,6 @@ A cell is set by `pck`'s flags, not a file (kit ADR-0016): `--target`, `--db`, `
 
 Every cell runs `pck controls <flags> --n <n>`, then `pck run <F1-Sn> <flags> --n <n>`, with n from `PROTOCOL.md` §8: 3,000 for a scenario predicting zero events, 1,000 for H3 and H5.
 
+Each of the 12 Fineract cells also runs as a seeded-defect cell, `<cell>-seeded-defect`, for the control in `PROTOCOL.md` §7: the same flags plus `--seeded-defect`, `pck controls <flags> --seeded-defect --n 1000`, then `pck run F1-S2 <flags> --seeded-defect --n 1000`. It passes when the kit reports at least one duplicate.
+
 Frozen by `prereg-v1`; changed afterwards only by a `PROTOCOL.md` §12 amendment.
