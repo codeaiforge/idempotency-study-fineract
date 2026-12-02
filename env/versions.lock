@@ -1,0 +1,13 @@
+# Everything a run depends on, pinned (CLAUDE.md invariant 6; PROTOCOL.md §3). Frozen by prereg-v1.
+# Format: <name>=<value>; images as <repository>@<digest>, with the tag each digest was taken from in the comment above it.
+# Still to come before prereg-v1 (#6): the kit's release tag and commit, and the database, Toxiproxy and HAProxy digests
+# from the kit's own versions.lock at that tag.
+
+# Apache Fineract® source, branch develop.
+fineract-commit=a7ba25277839265ffba896562533a0789daa4db6
+
+# Built by env/build.sh in the images workflow (run 46715926097, commit 1b1a64f; kit ADR-0011).
+# ghcr.io/codeaiforge/fineract:a7ba25277839265ffba896562533a0789daa4db6
+fineract=ghcr.io/codeaiforge/fineract@sha256:1d5cf45d0e6eb9cb54b8b5defcbe8881edc5c4da9c1b4fea40fdd79b571e2f7e
+# ghcr.io/codeaiforge/fineract:a7ba25277839265ffba896562533a0789daa4db6-seeded-defect (patches/break-idempotency.patch)
+fineract-seeded-defect=ghcr.io/codeaiforge/fineract@sha256:7f17b490e9989447b1b3ad4719836e89b7f7f9fed547f37ced87344ed4ea3594
