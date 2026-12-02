@@ -1,13 +1,45 @@
 # Everything a run depends on, pinned (CLAUDE.md invariant 6; PROTOCOL.md §3). Frozen by prereg-v1.
 # Format: <name>=<value>; images as <repository>@<digest>, with the tag each digest was taken from in the comment above it.
-# Still to come before prereg-v1 (#6): the kit's release tag and commit, and the database, Toxiproxy and HAProxy digests
-# from the kit's own versions.lock at that tag.
 
-# Apache Fineract® source, branch develop.
+# Payment Correctness Kit: the release the study runs, and its commit.
+kit-tag=v0.2.0
+kit-commit=bd1c589fb054ebb8d4cacef39c1a5f29c18f2067
+
+# Apache Fineract® source, branch develop. Its images were built by env/build.sh in the images workflow
+# (run 46715926097, commit 1b1a64f; kit ADR-0011) and are pinned below, as the kit pins them.
 fineract-commit=a7ba25277839265ffba896562533a0789daa4db6
 
-# Built by env/build.sh in the images workflow (run 46715926097, commit 1b1a64f; kit ADR-0011).
-# ghcr.io/codeaiforge/fineract:a7ba25277839265ffba896562533a0789daa4db6
+# Reference system: codeaiforge/java-payment-service, the commit its image was published from.
+reference-commit=6fd3fe8e603f4c6eed32dd4ca579be5957e9d4c0
+
+# Every image, copied from the kit's versions.lock at kit-tag; the kit reads its own copy, which must match this one.
+# Reference target: codeaiforge/java-payment-service at 6fd3fe8, published by its CI (ADR-0005).
+java-payment-service=ghcr.io/codeaiforge/java-payment-service@sha256:7a767195dcdbc3f42d42116bdc983e4eececb918318d0cb86f205e6f49475559
+
+# The reference target's dependencies, at the versions its own tests run against.
+# postgres:18-alpine
+postgres=postgres@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+# apache/kafka:4.1.1
+kafka=apache/kafka@sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40
+# apicurio/apicurio-registry:3.3.3
+schema-registry=apicurio/apicurio-registry@sha256:c9cae4c90ce46538abf673c68eb591345f23bcc6c2aa6bfd47189adcf609d8f1
+# wiremock/wiremock:3.13.2
+wiremock=wiremock/wiremock@sha256:0d4ecb3e4dc8213fd7a4d37d6a78f6e6b553a6d2e15bd51b0999781282ac61b3
+
+# Fault proxy (ADR-0008).
+# ghcr.io/shopify/toxiproxy:2.13.0
+toxiproxy=ghcr.io/shopify/toxiproxy@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa
+
+# Apache Fineract® target (ADR-0011 to ADR-0015).
+# ghcr.io/codeaiforge/fineract:a7ba25277839265ffba896562533a0789daa4db6, built by the study's env/build.sh from the commit
+# its PROTOCOL.md §3 pins, with the MariaDB driver added (ADR-0011, codeaiforge/idempotency-study-fineract#5).
 fineract=ghcr.io/codeaiforge/fineract@sha256:1d5cf45d0e6eb9cb54b8b5defcbe8881edc5c4da9c1b4fea40fdd79b571e2f7e
-# ghcr.io/codeaiforge/fineract:a7ba25277839265ffba896562533a0789daa4db6-seeded-defect (patches/break-idempotency.patch)
+# ghcr.io/codeaiforge/fineract:a7ba25277839265ffba896562533a0789daa4db6-seeded-defect, the same build with the study's
+# patches/break-idempotency.patch applied; it differs from fineract in fineract-core's jar only (#14).
 fineract-seeded-defect=ghcr.io/codeaiforge/fineract@sha256:7f17b490e9989447b1b3ad4719836e89b7f7f9fed547f37ced87344ed4ea3594
+# postgres:16-alpine, the PostgreSQL major the study's PROTOCOL.md §3 names.
+fineract-postgres=postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+# mariadb:11.8 (11.8.10), the MariaDB 11.x LTS for the study's PROTOCOL.md §3; also the oracle's MariaDB tests (#16).
+fineract-mariadb=mariadb@sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24
+# haproxy:3.2-alpine, the round-robin load balancer in front of several replicas (PROTOCOL.md §3, #17).
+haproxy=haproxy@sha256:6e68cf7542cc9e23f052ce6bf95af9d3373685fe1f766caa58a6620188f34099
