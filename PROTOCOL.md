@@ -2,7 +2,7 @@
 
 **Repository:** `codeaiforge/idempotency-study-fineract`
 **Author:** Dimitris Sofianos, CodeAIForge
-**Protocol version:** 1.6 (draft for pre-registration)
+**Protocol version:** 1.7 (draft for pre-registration)
 **Registered:** tag `prereg-v1` — this file must not change after that tag except through a dated entry in [§12 Amendments](#12-amendments).
 
 ---
@@ -105,7 +105,9 @@ Controls run first. If any control fails, the experiment stops and the harness i
 - Each trial = one intent with its retries, on a fresh account balance.
 - A Fineract cell is database × replicas × endpoint: 2 × 2 × 3 = 12 cells, named `fineract-<db>-r<replicas>-<endpoint>`. The reference system runs one cell, `reference-postgres-r1`. The seeded-defect control (§7) adds one cell per Fineract cell. The n below applies to every cell, so each endpoint is measured at the full n.
 - For a hypothesis predicting **zero** events, n = 3,000 trials per cell. If 0 events are observed, the one-sided 95% upper bound on the event rate is ≈ 3/n = **0.1%** (rule of three).
-- For hypotheses predicting events (H3, H5), n = 1,000; report the rate with a Wilson 95% confidence interval.
+- Exception, H6 and R6: n = 300 trials per cell, giving an upper bound of ≈ 1% if 0 events are observed. Every H6 trial kills a replica and waits for it to serve again: about 88 s per trial in the kit's own CI at `v0.2.0` (n = 1, PostgreSQL, 1 replica, savings deposit; no study data). At n = 3,000 that is about 73 hours per cell and 37 days for the 12 Fineract cells on the study host. H6 predicts behaviour (§6), not the absence of a defect, and n = 300 is enough to state it. H6 runs on every Fineract cell, so the 3-replica cells, where a restarted replica and a surviving one meet, are measured too. This n was set before any study run, for this reason only.
+- For H5, which predicts events, n = 1,000; report the rate with a Wilson 95% confidence interval.
+- H3 (the positive control, `F1-S3`) and the negative control `C0` have no run of their own: `pck run` runs both first, each at the run's n (§9). H3 is reported per run, from those controls, with a Wilson 95% confidence interval; every run gives at least 300 trials.
 - No significance testing between cells is planned; results are reported per cell.
 - Each hypothesis is decided by its own "Refuted if" column in §6, applied to the per-trial rows of each cell. The kit's verdict (Holds when the scenario's event occurs in no trial, Refuted otherwise) is reported next to it, but it is not the hypothesis verdict. The two read in opposite directions where the prediction expects the event: for H5 (a second execution) and H6 (no definitive answer), the kit's Refuted is the outcome predicted. H4's "no rejection" is read from the `statuses` column.
 - Seeds: first 8 bytes (big-endian signed `long`) of SHA-256 over the UTF-8 string `"<scenario_id>|<cell_id>|<run_index>"`, as implemented by the kit; listed in each result row.
@@ -115,8 +117,8 @@ Controls run first. If any control fails, the experiment stops and the harness i
 0. Score Fineract's money endpoints with the CodeAIForge Payment-Services Scorecard (16 questions) from documentation and code reading only. Commit the scores to `scorecard/before.md` before the `prereg-v1` tag.
 1. Pin the environment: kit tag, Fineract commit and image digests in `env/versions.lock`.
 2. Start the cell: the kit starts Fineract and its database from the digests in `env/versions.lock` and creates one fresh account per trial through Fineract's API.
-3. Run the controls on the cell: `pck controls --target fineract --db <db> --replicas <r> --endpoint <endpoint> --n <n>`. Stop on failure.
-4. Run each hypothesis on the cell: `pck run <F1-Sn> --target fineract --db <db> --replicas <r> --endpoint <endpoint> --n <n>`. The cells and their exact commands are listed in `cells/README.md`. Timeout and retry policy are not flags, so no cell can change them (kit ADR-0016).
+3. Run each hypothesis on the cell: `pck run <F1-Sn> --target fineract --db <db> --replicas <r> --endpoint <endpoint> --n <n>`. Each `pck run` runs the controls (`C0`, `F1-S3`) first, at the same n, and runs no scenario if one fails (exit 3): the experiment then stops (§7).
+4. Every cell runs every hypothesis this way, with n from §8. The cells and their exact commands are listed in `cells/README.md`. Timeout and retry policy are not flags, so no cell can change them (kit ADR-0016).
 5. After each trial the kit's **oracle** queries the Fineract database on a separate read-only connection, never through the Fineract API, and compares ledger rows with the client intent log. The queries used are versioned in the kit's `fineract` adapter at the pinned tag. For H6 only, the kit also holds a row lock on a second, write-capable connection (§11); that connection writes no rows and decides no verdict.
 6. Raw results go to `results/<F1-Sn>/<cell>/<run>.csv`, one row per trial: `intent_id, attempts, statuses, executions, drift, time_to_answer_ms, seed`.
 7. `pck report results/` produces `results/summary.md`. No manual edits to result files.
