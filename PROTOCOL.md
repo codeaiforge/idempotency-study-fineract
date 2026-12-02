@@ -2,7 +2,7 @@
 
 **Repository:** `codeaiforge/idempotency-study-fineract`
 **Author:** Dimitris Sofianos, CodeAIForge
-**Protocol version:** 1.5 (draft for pre-registration)
+**Protocol version:** 1.6 (draft for pre-registration)
 **Registered:** tag `prereg-v1` — this file must not change after that tag except through a dated entry in [§12 Amendments](#12-amendments).
 
 ---
@@ -98,6 +98,8 @@ How the kit drives H5, H6 and H8, so that each condition comes from Fineract's o
 
 Controls run first. If any control fails, the experiment stops and the harness is fixed under a §12 amendment.
 
+**Stopped runs.** The kit stops a run when a trial did not test its scenario: a commit that was never observed, or, under H8, a first attempt that executed. A stopped run is reported with the rows it wrote, and its cell is run again in full under a §12 amendment, with the stopped run kept in `results/`. A run is never resumed from the trial where it stopped, and no cell is re-run to change a verdict.
+
 ## 8. Sample size and statistics
 
 - Each trial = one intent with its retries, on a fresh account balance.
@@ -105,6 +107,7 @@ Controls run first. If any control fails, the experiment stops and the harness i
 - For a hypothesis predicting **zero** events, n = 3,000 trials per cell. If 0 events are observed, the one-sided 95% upper bound on the event rate is ≈ 3/n = **0.1%** (rule of three).
 - For hypotheses predicting events (H3, H5), n = 1,000; report the rate with a Wilson 95% confidence interval.
 - No significance testing between cells is planned; results are reported per cell.
+- Each hypothesis is decided by its own "Refuted if" column in §6, applied to the per-trial rows of each cell. The kit's verdict (Holds when the scenario's event occurs in no trial, Refuted otherwise) is reported next to it, but it is not the hypothesis verdict. The two read in opposite directions where the prediction expects the event: for H5 (a second execution) and H6 (no definitive answer), the kit's Refuted is the outcome predicted. H4's "no rejection" is read from the `statuses` column.
 - Seeds: first 8 bytes (big-endian signed `long`) of SHA-256 over the UTF-8 string `"<scenario_id>|<cell_id>|<run_index>"`, as implemented by the kit; listed in each result row.
 
 ## 9. Procedure
