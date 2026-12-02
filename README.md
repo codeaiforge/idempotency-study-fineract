@@ -17,8 +17,8 @@ When a payment call times out, can the client safely retry? This study tests Apa
 | Stage | State |
 | --- | --- |
 | Protocol drafted | Done: [`PROTOCOL.md`](PROTOCOL.md) |
-| Community review of the method | In progress on `dev@fineract.apache.org` |
-| Pre-registration (`prereg-v1` tag) | Pending: after the test kit reaches `v0.2.0` |
+| Community review of the method | Pending: to be posted to `dev@fineract.apache.org` |
+| Pre-registration (`prereg-v1` tag) | Pending: after the method review. Test kit `v0.2.0` and every image are pinned in [`env/versions.lock`](env/versions.lock) |
 | Test runs | Not started |
 | Results and maintainer review | Not started |
 | Publication | Not started |
@@ -52,7 +52,39 @@ Full definitions, refutation criteria and controls are in [`PROTOCOL.md`](PROTOC
 
 The study uses the [Payment Correctness Kit](https://github.com/codeaiforge/payment-correctness-kit) (`pck`), pinned to a tagged version in [`env/versions.lock`](env/). The kit injects faults with Toxiproxy and container kills, and decides every verdict by querying the Fineract database on a separate read-only connection, never from API responses.
 
-Reproduction instructions will be added here with the `prereg-v1` tag.
+### Reproducing the setup
+
+These steps prepare everything up to, but not including, a run. **No run happens before the `prereg-v1` tag.**
+
+Requirements: Linux x86_64, Docker, git, and JDK 21 (the release the kit builds and tests on). The study host is described in [`env/host.txt`](env/host.txt).
+
+```bash
+# 1. The study at its pre-registered state
+git clone https://github.com/codeaiforge/idempotency-study-fineract.git
+cd idempotency-study-fineract
+git checkout prereg-v1
+lock() { sed -n "s/^$1=//p" env/versions.lock; }
+
+# 2. The kit at the pinned tag, checked against the pinned commit
+git clone https://github.com/codeaiforge/payment-correctness-kit.git ../payment-correctness-kit
+git -C ../payment-correctness-kit checkout "$(lock kit-tag)"
+test "$(git -C ../payment-correctness-kit rev-parse HEAD)" = "$(lock kit-commit)" && echo "kit commit matches"
+
+# 3. The kit's image pins must equal the study's
+diff <(grep @sha256 ../payment-correctness-kit/versions.lock) <(grep @sha256 env/versions.lock) && echo "image pins match"
+
+# 4. Build pck with JDK 21
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64   # wherever JDK 21 is installed
+(cd ../payment-correctness-kit && ./gradlew :pck-runner:installDist)
+alias pck="$PWD/../payment-correctness-kit/pck-runner/build/install/pck/bin/pck"
+
+# 5. Pull every pinned image by digest (public; no login needed)
+grep -o '[^=]*@sha256:[0-9a-f]*$' env/versions.lock | xargs -n1 docker pull -q
+```
+
+The Apache Fineract® images can also be rebuilt from source with [`env/build.sh`](env/build.sh). A rebuild is not bit-for-bit identical, so the runs use the pinned digests.
+
+Each cell's exact command is in [`cells/README.md`](cells/README.md), with n from [`PROTOCOL.md` §8](PROTOCOL.md#8-sample-size-and-statistics). `pck run` runs the controls first and writes one CSV row per trial under `results/`; `pck report results/` builds the summary.
 
 ## Repository layout
 

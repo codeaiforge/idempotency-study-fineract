@@ -24,5 +24,5 @@ keywords:
   - exactly-once
   - pre-registration
   - Apache Fineract
-version: "0.1.0-protocol"
-date-released: "2026-12-01"
+version: "prereg-v1"
+date-released: "2026-12-02"
