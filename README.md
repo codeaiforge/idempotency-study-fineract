@@ -17,7 +17,7 @@ When a payment call times out, can the client safely retry? This study tests Apa
 | Stage | State |
 | --- | --- |
 | Protocol drafted | Done: [`PROTOCOL.md`](PROTOCOL.md) |
-| Community review of the method | In progress on `dev@fineract.apache.org`: posted 2026-12-02, comments until 2026-12-09 |
+| Community review of the method | In progress on `dev@fineract.apache.org`: [posted 2026-12-02](https://lists.apache.org/thread.html/t6pwhz7jvz917yzb78yp11qd3x401qfo), comments until 2026-12-09 |
 | Pre-registration (`prereg-v1` tag) | Pending: after the method review. Test kit `v0.2.0` and every image are pinned in [`env/versions.lock`](env/versions.lock) |
 | Test runs | Not started |
 | Results and maintainer review | Not started |
