@@ -2,7 +2,7 @@
 
 **Repository:** `codeaiforge/idempotency-study-fineract`
 **Author:** Dimitris Sofianos, CodeAIForge
-**Protocol version:** 1.7 (draft for pre-registration)
+**Protocol version:** 1.8 (draft for pre-registration)
 **Registered:** tag `prereg-v1` — this file must not change after that tag except through a dated entry in [§12 Amendments](#12-amendments).
 
 ---
@@ -25,7 +25,7 @@ This study measures it and publishes the result, including null results.
 | --- | --- |
 | Fineract source | `apache/fineract`, branch `develop`, commit `a7ba25277839265ffba896562533a0789daa4db6` |
 | Fineract image | built from that commit; image digest recorded in `env/versions.lock` |
-| Databases | PostgreSQL 16.x; MariaDB 11.8, the 11.x long-term release, with Fineract's own server settings (`innodb_snapshot_isolation=OFF`, `utf8mb4`, `utf8mb4_unicode_ci`) plus `skip-name-resolve` (kit ADR-0022). Exact digests in `env/versions.lock` |
+| Databases | PostgreSQL 16.x; MariaDB 11.8, the 11.x long-term release, pinned by digest, with the server settings of Fineract's own MariaDB setup at the pinned commit (`config/docker/mariadb/conf.d/mariadb_compat.cnf:17`, `config/docker/mysql/conf.d/server_collation.cnf:26,28`): `innodb_snapshot_isolation=OFF`, `character-set-server=utf8mb4`, `collation-server=utf8mb4_unicode_ci`; plus `skip-name-resolve`, so a client's host is its address on the target's network, which the kill (§11) matches to a replica (kit ADR-0022). These settings are part of what is measured: from MariaDB 11.6, `innodb_snapshot_isolation` is on by default, so a transaction that reads a row another has changed since its snapshot fails instead of reading the newer version, which changes how concurrent writes conflict. Exact digests in `env/versions.lock` |
 | Replicas | 1 and 3, behind an HAProxy round-robin load balancer at both levels, so the network path is the same (kit ADR-0017) |
 | Fault injector | Toxiproxy (version in `env/versions.lock`) |
 | Client | the kit's HTTP client (JDK `java.net.http`), one request per attempt (kit ADR-0006) |
@@ -161,3 +161,11 @@ Nothing here is a security vulnerability disclosure. If any finding could let an
 ## 14. Licence
 
 Study code (adapters, scenarios, oracle, analysis): Apache License 2.0. Results and text: CC BY 4.0. The kit is licensed separately under Apache 2.0 in `codeaiforge/payment-correctness-kit`.
+
+## Change log
+
+Versions before 1.8: see the git history of this file.
+
+| Version | Section | Change | Reason |
+| --- | --- | --- | --- |
+| 1.8 | §3 | MariaDB server settings named in full, with Fineract's files they come from and why they matter | Kit ADR-0022: the settings change how concurrent writes conflict, so they belong to what is measured |
