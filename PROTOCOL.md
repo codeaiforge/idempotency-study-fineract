@@ -2,7 +2,7 @@
 
 **Repository:** `codeaiforge/idempotency-study-fineract`
 **Author:** Dimitris Sofianos, CodeAIForge
-**Protocol version:** 1.8 (draft for pre-registration)
+**Protocol version:** 1.9 (draft for pre-registration)
 **Registered:** tag `prereg-v1` — this file must not change after that tag except through a dated entry in [§12 Amendments](#12-amendments).
 
 ---
@@ -86,7 +86,11 @@ How the kit drives H5, H6 and H8, so that each condition comes from Fineract's o
 
 - **H5:** the kit sets `purge-processed-commands-older-than-days` to 0 through Fineract's configuration API, runs the job on demand, and waits until the intent's command row is gone. No clock is moved and the kit writes nothing to the database (kit ADR-0020).
 - **H6:** see §11 for the kill window.
-- **H8:** the recoverable error is raised through Fineract's own API while the command is processed, after its key is stored. A savings deposit or transfer fails while the account (a transfer's source) is blocked (`error.msg.saving.account.blocked.transaction.not.allowed`), then the account is unblocked. A loan repayment fails while the loan's disbursement is undone (`error.msg.loan.must.be.active.fully.paid.or.overpaid`), then the disbursement is made again on the same date and amount. Both codes are added to `idempotency-recoverable-error-codes`. A trial whose first attempt executed stops the run (kit ADR-0023).
+- **H8:** the recoverable error is raised through Fineract's own API while the command is processed, after its key is stored. Fineract frees the key of a failed command only when every error code of the failure is listed in the `idempotency-recoverable-error-codes` setting (`fineract-core/src/main/java/org/apache/fineract/commands/service/RecoverableErrorClassifier.java:41-60`); the setting ships with two client and group activation codes, which no payment raises. The kit appends one code per endpoint to the setting, once per target:
+  - savings deposit and transfer: `error.msg.saving.account.blocked.transaction.not.allowed`, raised while the account (a transfer's source) is blocked; the account is then unblocked;
+  - loan repayment: `error.msg.loan.must.be.active.fully.paid.or.overpaid`, raised while the loan's disbursement is undone; the disbursement is then made again on the same date and amount.
+
+  H8's prediction holds only with these codes listed. Without them Fineract keeps the key and replays the failure on the retry, with 0 executions. A trial whose first attempt executed stops the run (kit ADR-0023).
 
 ## 7. Controls
 
@@ -169,3 +173,4 @@ Versions before 1.8: see the git history of this file.
 | Version | Section | Change | Reason |
 | --- | --- | --- | --- |
 | 1.8 | §3 | MariaDB server settings named in full, with Fineract's files they come from and why they matter | Kit ADR-0022: the settings change how concurrent writes conflict, so they belong to what is measured |
+| 1.9 | §6 (H8) | The setting `idempotency-recoverable-error-codes` and the two codes the kit appends are listed per endpoint; H8 is stated to hold only with them listed | Kit ADR-0023: without the codes Fineract keeps the key and replays the failure |
