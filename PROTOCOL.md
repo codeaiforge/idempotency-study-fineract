@@ -2,7 +2,7 @@
 
 **Repository:** `codeaiforge/idempotency-study-fineract`
 **Author:** Dimitris Sofianos, CodeAIForge
-**Protocol version:** 1.10 (draft for pre-registration)
+**Protocol version:** 1.11 (draft for pre-registration)
 **Registered:** tag `prereg-v1` — this file must not change after that tag except through a dated entry in [§12 Amendments](#12-amendments).
 
 ---
@@ -27,7 +27,7 @@ This study measures it and publishes the result, including null results.
 | Fineract image | built from that commit; image digest recorded in `env/versions.lock` |
 | Databases | PostgreSQL 16.x; MariaDB 11.8, the 11.x long-term release, pinned by digest, with the server settings of Fineract's own MariaDB setup at the pinned commit (`config/docker/mariadb/conf.d/mariadb_compat.cnf:17`, `config/docker/mysql/conf.d/server_collation.cnf:26,28`): `innodb_snapshot_isolation=OFF`, `character-set-server=utf8mb4`, `collation-server=utf8mb4_unicode_ci`; plus `skip-name-resolve`, so a client's host is its address on the target's network, which the kill (§11) matches to a replica (kit ADR-0022). These settings are part of what is measured: from MariaDB 11.6, `innodb_snapshot_isolation` is on by default, so a transaction that reads a row another has changed since its snapshot fails instead of reading the newer version, which changes how concurrent writes conflict. Exact digests in `env/versions.lock` |
 | Replicas | 1 and 3, behind an HAProxy round-robin load balancer at both levels, so the network path is the same (kit ADR-0017) |
-| Fault injector | Toxiproxy (version in `env/versions.lock`) |
+| Fault injection | Toxiproxy for the lost response (H2, H3); SIGKILL of the target's container (a Fineract replica, or the reference service), then a restart, for the kill (H6, R6; kit ADR-0018, ADR-0019). Toxiproxy's digest in `env/versions.lock` |
 | Client | the kit's HTTP client (JDK `java.net.http`), one request per attempt (kit ADR-0006) |
 | Endpoints | `POST /loans/{id}/transactions?command=repayment`, `POST /savingsaccounts/{id}/transactions?command=deposit`, `POST /accounttransfers` |
 | Harness | Payment Correctness Kit (`codeaiforge/payment-correctness-kit`), version pinned in `env/versions.lock`; Fineract is reached through the kit's `fineract` target adapter |
@@ -52,9 +52,9 @@ This study measures it and publishes the result, including null results.
 | Variable | Levels |
 | --- | --- |
 | System | Fineract · reference system (H1–H4 and H6 only) |
-| Fault | none · response dropped after commit · response delayed beyond client timeout · JVM killed mid-transaction |
+| Fault | none · response lost after commit · process killed after the command is claimed, before its outcome commits |
 | Key policy | same key on retry · no key · same key, different payload |
-| Concurrency | 1 · 50 parallel attempts per intent |
+| Concurrency | 1 · 50 parallel attempts per intent (H1) · 2 concurrent batches per intent (H7) |
 | Database | PostgreSQL · MariaDB |
 | Replicas | 1 · 3 |
 | Endpoint | loan repayment · savings deposit · account transfer (one per Fineract cell; kit ADR-0013) |
@@ -78,7 +78,7 @@ Expected outcomes are derived from reading the source at the pinned commit (see 
 | H7 | F1-S7 | Batch API, `enclosingTransaction=true`, same key in 2 concurrent batches | Exactly 1 execution. The losing batch may be replayed (`200-replayed`) or rolled back; the code does not settle which (`docs/code-reading.md` §7), and the statuses recorded for its request tell which path was taken | ≥ 2 executions |
 | H8 | F1-S8 | Error code listed in `idempotency-recoverable-error-codes`, then retry with same key | Key is released; retry executes exactly once | 0 or ≥ 2 executions after the retry |
 
-**Reference-system predictions (R):** R1 = H1 holds; R2 = H2 holds; R3 = duplicates occur without a key (its API requires a key, so the no-key run sends a fresh key on every attempt, as a client that does not reuse its key would; kit ADR-0003); R4 = same key with a different payload is rejected (409/422) with 0 extra executions; R6 = 0 executions and a definitive answer after restart. A refuted R-prediction is reported as a defect in the reference system and fixed in public.
+**Reference-system predictions (R):** R1 = H1 holds; R2 = H2 holds; R3 = duplicates occur without a key (its API requires a key, so the no-key run sends a fresh key on every attempt, as a client that does not reuse its key would; kit ADR-0003); R4 = same key with a different payload is rejected (409/422) with 0 extra executions; R6 = the killed attempt leaves 0 executions, and after the restart the same-key retry gets a definitive answer with no duplicate and no missed execution (the kit's F1-S6 event). A refuted R-prediction is reported as a defect in the reference system and fixed in public.
 
 H5 requires enabling the "Purge Processed Commands" job and its `purge-processed-commands-older-than-days` setting; both ship disabled at the pinned commit (changelog `0075`). H4, H5 and H6 describe behaviour that may be intended. They are measured and reported as behaviour, not labelled defects, until Fineract maintainers have commented (§10).
 
@@ -123,9 +123,9 @@ Controls run first. If any control fails, the experiment stops and the harness i
 2. Start the cell: the kit starts Fineract and its database from the digests in `env/versions.lock` and creates one fresh account per trial through Fineract's API.
 3. Run each hypothesis on the cell: `pck run <F1-Sn> --target fineract --db <db> --replicas <r> --endpoint <endpoint> --n <n>`. Each `pck run` runs the controls (`C0`, `F1-S3`) first, at the same n, and runs no scenario if one fails (exit 3): the experiment then stops (§7).
 4. Every cell runs every hypothesis this way, with n from §8. The cells and their exact commands are listed in `cells/README.md`. Timeout and retry policy are not flags, so no cell can change them (kit ADR-0016).
-5. After each trial the kit's **oracle** queries the Fineract database on a separate read-only connection, never through the Fineract API, and compares ledger rows with the client intent log. The queries used are versioned in the kit's `fineract` adapter at the pinned tag. For H6 only, the kit also holds a row lock on a second, write-capable connection (§11); that connection writes no rows and decides no verdict.
+5. After each trial the kit's **oracle** queries the Fineract database on a separate read-only connection, never through the Fineract API, and compares ledger rows with the client intent log. The queries used are versioned in the kit's `fineract` adapter at the pinned tag. For H6 and R6 only, the kit also holds a lock on a second, write-capable connection (§11); that connection writes no rows and decides no verdict.
 6. Raw results go to `results/<F1-Sn>/<cell>/<run>.csv`, one row per trial: `intent_id, attempts, statuses, executions, drift, time_to_answer_ms, seed`.
-7. `pck report results/` produces `results/summary.md`. No manual edits to result files.
+7. `pck report results/` produces `results/summary.md`: per cell, run and scenario, n, events, rate, 95% interval and the kit's verdict. At the pinned kit version it does not render the HTTP status distribution; that is counted from the `statuses` column of the raw files. No manual edits to result files.
 8. Re-score with the scorecard using the measured results (`scorecard/after.md`). Report every score that changed and the evidence that changed it.
 
 **Change control.** The repository runs `codeaiforge/git-native-sdlc-controls` in CI (`.github/workflows/controls.yml`) on every push to `main` and every pull request. Every change gets a risk tier and an evidence record from the paths it touches (`.github/sdlc-controls/components.yaml`), and AI-assisted changes carry `AI-Assisted` and `AI-Tool` trailers in git. Changes touching `PROTOCOL.md`, `env/`, `cells/` or `results/` are the highest tier. The study has one maintainer and changes land on `main` directly, so no independent approver is recorded in git: the evidence record marks the approver controls as required and not verified, rather than met. Independent review of the method comes from the dev-list review before `prereg-v1` (§10). With the `prereg-v1` tag and the `integrity` check (protocol freeze, add-only results), this makes the claim "no change to hypotheses, oracle or analysis after `prereg-v1` without a §12 amendment" checkable from the git history alone.
@@ -142,7 +142,7 @@ Nothing here is a security vulnerability disclosure. If any finding could let an
 
 ## 11. Threats to validity
 
-- **Internal** — Toxiproxy timing may not match production failure timing; container scheduling adds noise. Mitigation: every fault fires on a database signal, never on a wall-clock delay or a log line. The kit polls Fineract's database on the oracle's read-only connection: a lost or delayed response is held back until the intent's ledger row (§4) is visible there, so it is committed; for the kill, the kit holds `SELECT … FOR UPDATE` on the trial's account row (the loan, or the savings account: a transfer's source) on that second connection, so Fineract's business transaction blocks and cannot commit. Once an `m_portfolio_command_source` row with status 4 (under processing) whose stored request carries the intent id is visible, the replica whose session waits on that lock is killed with SIGKILL and started again, then the lock is released and the dead transaction rolls back (kit ADR-0002, ADR-0015, ADR-0018). The lock decides only when the kill happens, never whether it hits a claimed, uncommitted command. On the reference system the window is a share lock on its payment table (kit ADR-0019). Runs are repeated on two databases.
+- **Internal** — Toxiproxy timing may not match production failure timing; container scheduling adds noise. Mitigation: every fault fires on a database signal, never on a wall-clock delay or a log line. The kit polls Fineract's database on the oracle's read-only connection: a lost response is held back until the intent's ledger row (§4) is visible there, so it is committed. For the kill, the kit holds `SELECT … FOR UPDATE` on the trial's account row (the loan, or the savings account: a transfer's source) on a second connection of its own, separate from the oracle's, which reads and locks but writes no rows (§9 step 5), so Fineract's business transaction blocks and cannot commit. Once an `m_portfolio_command_source` row with status 4 (under processing) whose stored request carries the intent id is visible, the replica whose session waits on that lock is killed with SIGKILL and started again, then the lock is released and the dead transaction rolls back (kit ADR-0002, ADR-0015, ADR-0018). The lock decides only when the kill happens, never whether it hits a claimed, uncommitted command. On the reference system the window is a share lock on its payment table (kit ADR-0019). Runs are repeated on two databases.
 - **External** — Three endpoints, one commit, one host, synthetic load. Only the legacy command pipeline is measured; the new pipeline (FINERACT-2485) serves none of the three endpoints at the pinned commit. Results do not generalise to other endpoints, versions or deployments with different proxies or gateways.
 - **Construct** — "Duplicate" counts ledger rows only. Side effects such as external events, webhooks or notifications sent twice are not measured (future work).
 - **Researcher bias** — Hypotheses and pass criteria are fixed by the `prereg-v1` tag; all cells are reported, including nulls; deviations are logged in §12.
@@ -155,7 +155,7 @@ Nothing here is a security vulnerability disclosure. If any finding could let an
 
 ## 13. Outputs
 
-- `results/summary.md` — table per hypothesis: n, events, rate, 95% interval, status distribution, verdict (holds / refuted), with the reference-system result beside each Fineract result where run
+- `results/summary.md` — table per hypothesis: n, events, rate, 95% interval, status distribution (from the raw files' `statuses` column, §9 step 7), verdict (holds / refuted), with the reference-system result beside each Fineract result where run
 - `scorecard/before.md` and `scorecard/after.md` — scorecard results with evidence links
 - Figures and carousel built with the CodeAIForge Information Design System
 - A `java-payment-service` tutorial episode: testing unknown outcomes with the kit
@@ -175,3 +175,4 @@ Versions before 1.8: see the git history of this file.
 | 1.8 | §3 | MariaDB server settings named in full, with Fineract's files they come from and why they matter | Kit ADR-0022: the settings change how concurrent writes conflict, so they belong to what is measured |
 | 1.9 | §6 (H8) | The setting `idempotency-recoverable-error-codes` and the two codes the kit appends are listed per endpoint; H8 is stated to hold only with them listed | Kit ADR-0023: without the codes Fineract keeps the key and replays the failure |
 | 1.10 | §6 (H7) | Wording only: the prediction no longer says the losing batch is rolled back; the recorded statuses tell whether it was replayed or rolled back. The prediction (exactly 1 execution) and "Refuted if" are unchanged | Kit ADR-0021: in kit development (n = 5, not a study result) the losing batch was replayed, so the text must not claim the rollback path |
+| 1.11 | §3, §5, §6 (R6), §9, §11, §13 | Wording checked against the kit's `docs/PRODUCT.md` and `README.md`: fault injection names the kill as well as Toxiproxy; the fault levels drop "response delayed beyond client timeout", which no hypothesis uses and the pinned kit does not implement; the kill is described as after the claim, before the outcome; concurrency names H7's 2 batches; R6 states the killed attempt leaves 0 executions and the retry is judged by the F1-S6 event; §9 step 5 names R6's lock too; §9 step 7 and §13 say the status distribution comes from the raw files; §11 names the kill's second connection instead of referring to one not yet introduced | The protocol described a fault level no cell runs, a summary column the pinned kit does not produce, and an R6 text whose "0 executions" read as the intent's total, which the kit counts as a missed execution when the retry succeeds (kit ADR-0019 noted this in development, n = 2, not a study result). No hypothesis, threshold or n changed |
