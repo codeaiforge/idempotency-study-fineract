@@ -2,7 +2,7 @@
 
 **Repository:** `codeaiforge/idempotency-study-fineract`
 **Author:** Dimitris Sofianos, CodeAIForge
-**Protocol version:** 1.11 (draft for pre-registration)
+**Protocol version:** 1.12 (draft for pre-registration)
 **Registered:** tag `prereg-v1` — this file must not change after that tag except through a dated entry in [§12 Amendments](#12-amendments).
 
 ---
@@ -42,8 +42,8 @@ This study measures it and publishes the result, including null results.
 - **Execution** — a ledger row created for an intent, not reversed, whose payment detail carries the intent's `receipt_number`: a repayment in `m_loan_transaction`, a deposit in `m_savings_account_transaction`, or a transfer in `m_account_transfer_transaction` (one per transfer; its withdrawal and deposit rows are not counted again).
 - **Duplicate** — an intent with more than one execution.
 - **Missed execution** — an intent the client was told succeeded, with zero executions.
-- **Ledger drift** — Σ over accounts of |actual balance − expected balance|, in currency units, where expected balance is computed from the client intent log alone.
-- **Definitive answer** — the client receives a response from which success or failure of the intent can be determined (2xx replay, 4xx with a stored outcome) within T = 60 s of the first attempt.
+- **Ledger drift** — Σ over the trial's accounts of |actual balance change − expected balance change|, in currency units, where the expected change is one execution of the intent, computed from the client intent log alone. A duplicate or a missed transfer of 1.00 is a drift of 2.00 (one account too much, the other too little).
+- **Definitive answer** — the client receives, within T = 60 s of the first attempt, a response from which it can tell whether the intent succeeded or failed: a 2xx (first answer or replay), or a 4xx other than 408, 425 and 429, which ask the client to try again. A timeout, a failed connection and a 5xx leave the outcome unknown. This describes what the client knows, never what the ledger holds; the kit's retries stop at the first definitive answer (§5).
 
 ## 5. Variables
 
@@ -176,3 +176,4 @@ Versions before 1.8: see the git history of this file.
 | 1.9 | §6 (H8) | The setting `idempotency-recoverable-error-codes` and the two codes the kit appends are listed per endpoint; H8 is stated to hold only with them listed | Kit ADR-0023: without the codes Fineract keeps the key and replays the failure |
 | 1.10 | §6 (H7) | Wording only: the prediction no longer says the losing batch is rolled back; the recorded statuses tell whether it was replayed or rolled back. The prediction (exactly 1 execution) and "Refuted if" are unchanged | Kit ADR-0021: in kit development (n = 5, not a study result) the losing batch was replayed, so the text must not claim the rollback path |
 | 1.11 | §3, §5, §6 (R6), §9, §11, §13 | Wording checked against the kit's `docs/PRODUCT.md` and `README.md`: fault injection names the kill as well as Toxiproxy; the fault levels drop "response delayed beyond client timeout", which no hypothesis uses and the pinned kit does not implement; the kill is described as after the claim, before the outcome; concurrency names H7's 2 batches; R6 states the killed attempt leaves 0 executions and the retry is judged by the F1-S6 event; §9 step 5 names R6's lock too; §9 step 7 and §13 say the status distribution comes from the raw files; §11 names the kill's second connection instead of referring to one not yet introduced | The protocol described a fault level no cell runs, a summary column the pinned kit does not produce, and an R6 text whose "0 executions" read as the intent's total, which the kit counts as a missed execution when the retry succeeds (kit ADR-0019 noted this in development, n = 2, not a study result). No hypothesis, threshold or n changed |
+| 1.12 | §4 | Definitive answer and ledger drift defined as the pinned kit computes them: a definitive answer is a 2xx or a 4xx other than 408, 425 and 429; drift compares each account's balance change with one execution of the intent | The protocol's definitions differed from what kit `v0.2.0` writes to the `time_to_answer_ms` and `drift` columns (`AttemptOutcome.definitive()`; `docs/PRODUCT.md` §7). No hypothesis, threshold or n changed |
