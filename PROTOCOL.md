@@ -2,7 +2,7 @@
 
 **Repository:** `codeaiforge/idempotency-study-fineract`
 **Author:** Dimitris Sofianos, CodeAIForge
-**Protocol version:** 1.9 (draft for pre-registration)
+**Protocol version:** 1.10 (draft for pre-registration)
 **Registered:** tag `prereg-v1` — this file must not change after that tag except through a dated entry in [§12 Amendments](#12-amendments).
 
 ---
@@ -75,7 +75,7 @@ Expected outcomes are derived from reading the source at the pinned commit (see 
 | H4 | F1-S4 | Same key reused with a different payload (legacy) | Stored result of the first request is replayed; second payload not executed; no rejection | Request is rejected with 409/422, or second payload executes |
 | H5 | F1-S5 | Same key retried after "Purge Processed Commands" removed the record | Request executes again | Request is replayed or rejected |
 | H6 | F1-S6 | JVM killed after the command row is written, before outcome is recorded | 0 executions (transaction rolled back); retries get 425 until the end of the run | Any execution, or a definitive answer is returned |
-| H7 | F1-S7 | Batch API, `enclosingTransaction=true`, same key in 2 concurrent batches | Exactly 1 execution; the other batch is rolled back | ≥ 2 executions |
+| H7 | F1-S7 | Batch API, `enclosingTransaction=true`, same key in 2 concurrent batches | Exactly 1 execution. The losing batch may be replayed (`200-replayed`) or rolled back; the code does not settle which (`docs/code-reading.md` §7), and the statuses recorded for its request tell which path was taken | ≥ 2 executions |
 | H8 | F1-S8 | Error code listed in `idempotency-recoverable-error-codes`, then retry with same key | Key is released; retry executes exactly once | 0 or ≥ 2 executions after the retry |
 
 **Reference-system predictions (R):** R1 = H1 holds; R2 = H2 holds; R3 = duplicates occur without a key (its API requires a key, so the no-key run sends a fresh key on every attempt, as a client that does not reuse its key would; kit ADR-0003); R4 = same key with a different payload is rejected (409/422) with 0 extra executions; R6 = 0 executions and a definitive answer after restart. A refuted R-prediction is reported as a defect in the reference system and fixed in public.
@@ -174,3 +174,4 @@ Versions before 1.8: see the git history of this file.
 | --- | --- | --- | --- |
 | 1.8 | §3 | MariaDB server settings named in full, with Fineract's files they come from and why they matter | Kit ADR-0022: the settings change how concurrent writes conflict, so they belong to what is measured |
 | 1.9 | §6 (H8) | The setting `idempotency-recoverable-error-codes` and the two codes the kit appends are listed per endpoint; H8 is stated to hold only with them listed | Kit ADR-0023: without the codes Fineract keeps the key and replays the failure |
+| 1.10 | §6 (H7) | Wording only: the prediction no longer says the losing batch is rolled back; the recorded statuses tell whether it was replayed or rolled back. The prediction (exactly 1 execution) and "Refuted if" are unchanged | Kit ADR-0021: in kit development (n = 5, not a study result) the losing batch was replayed, so the text must not claim the rollback path |
