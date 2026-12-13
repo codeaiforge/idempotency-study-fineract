@@ -152,6 +152,7 @@ Nothing here is a security vulnerability disclosure. If any finding could let an
 | Date | Section | Change | Reason |
 | --- | --- | --- | --- |
 | — | — | — | — |
+| 2026-12-13 | §5 (host machine), `env/host.txt` | Runs use the recorded machine with kernel 6.8.0-155-generic, not 6.8.0-151-generic as recorded on 2026-12-02; the kernel reports MemTotal 131,749,124 kB, 8 kB more than recorded, from the same 128 GB. CPU, disk, OS release, Docker 29.1.3, OpenJDK 21.0.13.1 and the CPU governor are as recorded. No hypothesis, threshold, n or cell changed | A kernel patch update was installed on the host between the recording and the first run; found by checking the host against `env/host.txt` before the first run, recorded before any run |
 
 ## 13. Outputs
 
